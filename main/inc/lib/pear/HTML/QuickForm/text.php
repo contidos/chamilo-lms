@@ -122,6 +122,9 @@ class HTML_QuickForm_text extends HTML_QuickForm_input
                      <!-- BEGIN label_2 -->
                         <p class="help-block">{label_2}</p>
                      <!-- END label_2 -->
+                     <!-- BEGIN error -->
+                        <span class="help-inline help-block">{error}</span>
+                     <!-- END error -->
                 </div>';
                 break;
             case FormValidator::LAYOUT_HORIZONTAL:
