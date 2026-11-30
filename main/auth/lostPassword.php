@@ -25,6 +25,39 @@ if (api_get_setting('allow_lostpassword') === 'false') {
     api_not_allowed(true);
 }
 
+/**
+ * Shows the result of the password request and stops the script.
+ * Portals with custom pages but without lostpassword.php (only the
+ * index-unlogged.php page) get the message as $content['info'], because
+ * those pages do not render flash messages.
+ */
+function showLostPasswordResult(string $messageText)
+{
+    if (CustomPages::enabled()) {
+        if (CustomPages::exists(CustomPages::LOST_PASSWORD)) {
+            CustomPages::display(
+                CustomPages::LOST_PASSWORD,
+                ['info' => $messageText, 'form' => '']
+            );
+            exit;
+        }
+
+        if (CustomPages::exists(CustomPages::INDEX_UNLOGGED)) {
+            CustomPages::display(
+                CustomPages::INDEX_UNLOGGED,
+                ['info' => $messageText]
+            );
+            exit;
+        }
+    }
+
+    Display::addFlash(
+        Display::return_message($messageText, 'info', false)
+    );
+    header('Location: '.api_get_path(WEB_PATH));
+    exit;
+}
+
 $reset = Request::get('reset');
 $userId = Request::get('id');
 
@@ -120,19 +153,7 @@ if ($form->validate()) {
     if ($passwordEncryption === 'none') {
         $messageText = Login::send_password_to_user($user, true);
 
-        if (CustomPages::enabled() && CustomPages::exists(CustomPages::LOST_PASSWORD)) {
-            CustomPages::display(
-                CustomPages::LOST_PASSWORD,
-                ['info' => $messageText, 'form' => '']
-            );
-            exit;
-        }
-
-        Display::addFlash(
-            Display::return_message($messageText, 'info', false)
-        );
-        header('Location: '.api_get_path(WEB_PATH));
-        exit;
+        showLostPasswordResult($messageText);
     }
 
     if ($user['auth_source'] == 'extldap') {
@@ -156,36 +177,12 @@ if ($form->validate()) {
         // Enviar correo con la contraseña directamente
         $messageText = Login::send_password_to_user($user, true);
 
-        if (CustomPages::enabled() && CustomPages::exists(CustomPages::LOST_PASSWORD)) {
-            CustomPages::display(
-                CustomPages::LOST_PASSWORD,
-                ['info' => $messageText, 'form' => '']
-            );
-            exit;
-        }
-
-        Display::addFlash(
-            Display::return_message($messageText, 'info', false)
-        );
-        header('Location: '.api_get_path(WEB_PATH));
-        exit;
+        showLostPasswordResult($messageText);
     }
 
     $messageText = Login::handle_encrypted_password($user, true);
 
-    if (CustomPages::enabled() && CustomPages::exists(CustomPages::LOST_PASSWORD)) {
-        CustomPages::display(
-            CustomPages::LOST_PASSWORD,
-            ['info' => $messageText, 'form' => '']
-        );
-        exit;
-    }
-
-    Display::addFlash(
-        Display::return_message($messageText, 'info', false)
-    );
-    header('Location: '.api_get_path(WEB_PATH));
-    exit;
+    showLostPasswordResult($messageText);
 }
 
 if (CustomPages::enabled() && CustomPages::exists(CustomPages::LOST_PASSWORD)) {
