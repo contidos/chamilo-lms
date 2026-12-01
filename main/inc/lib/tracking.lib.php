@@ -2,6 +2,7 @@
 
 /* For licensing terms, see /license.txt */
 
+use Chamilo\CoreBundle\Component\Tracking\LearnpathQuizTimeCalculator;
 use Chamilo\CoreBundle\Entity\Course;
 use Chamilo\CoreBundle\Entity\Session as SessionEntity;
 use Chamilo\CourseBundle\Entity\CLpCategory;
@@ -7501,17 +7502,22 @@ class Tracking
             $lastConnection = $value['max'];
         }
 
-        // Only the columns actually read below are selected: user_agent, url,
+        // Only the columns actually read below are selected: user_agent,
         // ip_user, info, ch_sid, user_id, c_id and session_id are not used here
         // and can be sizeable per row, which matters given how many rows a
         // single user/course/session triple can accumulate over time.
-        $sql = "SELECT id, date_reg, current_id, tool, tool_id, tool_id_detail, action, action_details
+        // LearnpathQuizTimeCalculator only needs the script name of the url
+        // (to recognize the introduction page of a standalone quiz), not the
+        // whole url with its query string, so only that part is selected.
+        $sql = "SELECT id, date_reg, current_id, tool, tool_id, tool_id_detail, action, action_details,
+                    SUBSTRING_INDEX(SUBSTRING_INDEX(url, '?', 1), '/', -1) AS url
                 FROM track_e_access_complete
                 WHERE
                     user_id = $userId AND
                     c_id = $courseId AND
                     session_id = $sessionId AND
-                    login_as = 0 AND current_id <> 0";
+                    login_as = 0 AND current_id <> 0
+                ORDER BY current_id, tool, date_reg, id";
 
         $res = Database::query($sql);
         // Grouped directly into $sessions while fetching instead of first
@@ -7533,6 +7539,17 @@ class Tracking
             $max = 0;
             $sessionDiff = 0;
             foreach ($listPerTool as $tool => $results) {
+                if (TOOL_QUIZ === $tool) {
+                    $quizResult = LearnpathQuizTimeCalculator::calculate($results);
+                    $quizTime += $quizResult['quiz_time'];
+                    foreach ($quizResult['learnpath_time'] as $learnpathId => $time) {
+                        if (!isset($lpTime[$learnpathId])) {
+                            $lpTime[$learnpathId] = 0;
+                        }
+                        $lpTime[$learnpathId] += $time;
+                    }
+                }
+
                 $beforeItem = [];
                 foreach ($results as $item) {
                     if (empty($beforeItem)) {
@@ -7599,14 +7616,6 @@ class Tracking
                             }
                             break;
                         case TOOL_QUIZ:
-                            if (!isset($lpTime[$item['action_details']])) {
-                                $lpTime[$item['action_details']] = 0;
-                            }
-                            if ($beforeItem['action'] === 'learnpath_id') {
-                                $lpTime[$item['action_details']] += $partialTime;
-                            } else {
-                                $quizTime += $partialTime;
-                            }
                             break;
                     }
                     $beforeItem = $item;
