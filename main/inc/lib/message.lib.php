@@ -1103,6 +1103,10 @@ class MessageManager
                         $fileCopied = true;
                     }
                 }
+
+                if ('image/svg+xml' === $type) {
+                    sanitizeSvgFile($new_path);
+                }
             }
 
             if ($fileCopied) {
@@ -1948,7 +1952,9 @@ class MessageManager
         $main_content .= '<div class="message-content"> ';
         $main_content .= '<div class="username">'.$user_link.'</div>';
         $main_content .= $date;
-        $main_content .= '<div class="message">'.$main_message['content'].$attachment.'</div></div>';
+        $main_content .= '<div class="message">'
+            .Security::remove_XSS($main_message['content'], STUDENT, true)
+            .$attachment.'</div></div>';
         $main_content .= '</div>';
         $main_content .= '</div>';
 
@@ -3054,33 +3060,42 @@ class MessageManager
         return $userList;
     }
 
+    /**
+     * Retrieves a list of users with whom the specified user has exchanged messages within an optional date range.
+     *
+     * @param int         $userId    The user ID for whom to retrieve message exchange.
+     * @param string|null $startDate Start date to filter the messages (optional).
+     * @param string|null $endDate   End date to filter the messages (optional).
+     *
+     * @return array Array of user information for each user with whom the specified user has exchanged messages.
+     */
     public static function getMessageExchangeWithUser($userId, $startDate = null, $endDate = null)
     {
         $messagesTable = Database::get_main_table(TABLE_MESSAGE);
         $userId = (int) $userId;
-    
+
         if ($startDate !== null) {
             $startDate = Database::escape_string($startDate);
         }
         if ($endDate !== null) {
             $endDate = Database::escape_string($endDate);
         }
-    
+
         $sql = "SELECT DISTINCT user_sender_id AS user_id
                  FROM $messagesTable
-                 WHERE user_receiver_id = $userId" .
-                 ($startDate ? " AND send_date >= '$startDate'" : "") .
-                 ($endDate ? " AND send_date <= '$endDate'" : "") .
+                 WHERE user_receiver_id = $userId".
+                 ($startDate ? " AND send_date >= '$startDate'" : "").
+                 ($endDate ? " AND send_date <= '$endDate'" : "").
                " UNION
                SELECT DISTINCT user_receiver_id
                  FROM $messagesTable
-                 WHERE user_sender_id = $userId" .
-                 ($startDate ? " AND send_date >= '$startDate'" : "") .
+                 WHERE user_sender_id = $userId".
+                 ($startDate ? " AND send_date >= '$startDate'" : "").
                  ($endDate ? " AND send_date <= '$endDate'" : "");
-    
+
         $result = Database::query($sql);
         $users = Database::store_result($result);
-    
+
         $userList = [];
         foreach ($users as $userData) {
             $userId = $userData['user_id'];
@@ -3092,9 +3107,9 @@ class MessageManager
                 $userList[$userId] = $userInfo;
             }
         }
-    
+
         return $userList;
-    }     
+    }
 
     /**
      * @param int      $userId
@@ -3446,6 +3461,25 @@ class MessageManager
                 'parentId' => $messageInfo['parent_id'],
             ]
         );
+    }
+
+    /**
+     * Reports whether the given user is sender or receiver of the given message.
+     *
+     * @return bool
+     */
+    public static function isUserOwner(int $userId, int $messageId)
+    {
+        $table = Database::get_main_table(TABLE_MESSAGE);
+        $sql = "SELECT id FROM $table
+          WHERE id = $messageId
+            AND (user_receiver_id = $userId OR user_sender_id = $userId)";
+        $res = Database::query($sql);
+        if (Database::num_rows($res) === 1) {
+            return true;
+        }
+
+        return false;
     }
 
     private static function addTagsFormToInbox(): string
