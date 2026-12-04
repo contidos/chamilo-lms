@@ -54,10 +54,36 @@ class Event
     }
 
     /**
+     * Writes a failed login to the web server error log so a tool like Fail2ban can
+     * rate-limit login attempts by IP. The line has a fixed format:
+     *   Chamilo login failed: ip=<REMOTE_ADDR> user="<username>"
+     * REMOTE_ADDR is used instead of api_get_real_ip() because X-Forwarded-For is sent by
+     * the client and could be forged to ban someone else or to dodge the ban. The IP comes
+     * before the username, and the username is cleaned of control characters and quotes, so
+     * a crafted username cannot inject another IP into the line.
+     */
+    public static function logFailedLogin(string $username)
+    {
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? trim($_SERVER['REMOTE_ADDR']) : '';
+        if ('' === $ip) {
+            return;
+        }
+
+        $username = preg_replace('/[\x00-\x1F\x7F"\\\\]/', '', $username);
+        $username = mb_substr($username, 0, 100);
+
+        error_log(sprintf('Chamilo login failed: ip=%s user="%s"', $ip, $username));
+    }
+
+    /**
      * @throws Exception
      */
     public static function eventLoginAttempt(string $username, bool $success = false)
     {
+        if (!$success) {
+            self::logFailedLogin($username);
+        }
+
         if ((int) api_get_configuration_value('login_max_attempt_before_blocking_account') <= 0) {
             return;
         }
@@ -190,16 +216,28 @@ class Event
 
         Database::query($sql);
 
+        // "what's new" notifications are only shown to logged-in users
+        if (empty($userId)) {
+            return true;
+        }
+
         // added for "what's new" notification
-        $sql = "UPDATE $TABLETRACK_LASTACCESS  SET access_date = '$now'
+        // Look for the existing row first: UPDATE affected_rows returns 0 when
+        // access_date is unchanged (same second), which used to create duplicates
+        $sql = "SELECT access_id FROM $TABLETRACK_LASTACCESS
                 WHERE
                   access_user_id = $userId AND
                   c_id = $courseId AND
                   access_tool IS NULL AND
-                  access_session_id = $sessionId";
+                  access_session_id = $sessionId
+                LIMIT 1";
         $result = Database::query($sql);
 
-        if (Database::affected_rows($result) == 0) {
+        if ($row = Database::fetch_array($result)) {
+            $sql = "UPDATE $TABLETRACK_LASTACCESS SET access_date = '$now'
+                    WHERE access_id = ".(int) $row['access_id'];
+            Database::query($sql);
+        } else {
             $sql = "INSERT INTO $TABLETRACK_LASTACCESS (access_user_id, c_id, access_date, access_session_id)
                     VALUES ($userId, $courseId, '$now', $sessionId)";
             Database::query($sql);
@@ -279,17 +317,29 @@ class Event
             Database::insert($tableAccess, $params);
         }
 
+        // "what's new" notifications are only shown to logged-in users
+        if (empty($userId)) {
+            return true;
+        }
+
         // "what's new" notification
-        $sql = "UPDATE $tableLastAccess
-                SET access_date = '$reallyNow'
+        // Look for the existing row first: UPDATE affected_rows returns 0 when
+        // access_date is unchanged (same second), which used to create duplicates
+        $sql = "SELECT access_id FROM $tableLastAccess
                 WHERE
                     access_user_id = $userId AND
                     c_id = $courseId AND
                     access_tool = '$tool' AND
-                    access_session_id = $sessionId";
+                    access_session_id = $sessionId
+                LIMIT 1";
         $result = Database::query($sql);
 
-        if (Database::affected_rows($result) == 0) {
+        if ($row = Database::fetch_array($result)) {
+            $sql = "UPDATE $tableLastAccess
+                    SET access_date = '$reallyNow'
+                    WHERE access_id = ".(int) $row['access_id'];
+            Database::query($sql);
+        } else {
             $params = [
                 'access_user_id' => $userId,
                 'c_id' => $courseId,

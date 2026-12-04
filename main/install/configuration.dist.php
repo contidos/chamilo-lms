@@ -168,6 +168,12 @@ $_configuration['password_encryption'] = '{ENCRYPT_PASSWORD}';
 $_configuration['session_stored_in_db'] = false;
 // Session lifetime
 $_configuration['session_lifetime'] = SESSION_LIFETIME;
+// Exclude platform administrators and session administrators from the session lifetime limit.
+// Warning: this removes the inactivity timeout of the most sensitive accounts (forgotten open
+// computer, stolen session cookie), so only enable it when it is really needed.
+// It only has an effect when session_lifetime is lower than the PHP session.gc_maxlifetime
+// setting: after session.gc_maxlifetime seconds of inactivity, PHP deletes the session anyway.
+//$_configuration['session_lifetime_exclude_admins'] = false;
 // Activation for multi-url access
 // When enabling multi-url, settings can be configured by multi-url using a simple
 // sub-element. E.g. $_configuration['session_lifetime'][1] = true; could be turned into
@@ -689,6 +695,8 @@ ALTER TABLE c_survey_question ADD is_required TINYINT(1) DEFAULT 0 NOT NULL;
 //$_configuration['survey_additional_teacher_modify_actions'] = [];
 // Allow show answers in anonymous surveys
 //$_configuration['survey_anonymous_show_answered'] = false;
+// Hide the user list table on survey invitation tracking pages (answered/unanswered/invited)
+//$_configuration['survey_hide_invited_tables_list'] = false;
 // ------
 
 // Allow career diagram, requires a DB change:
@@ -1207,6 +1215,13 @@ Enable specific columns in gradebook table.
 // Disable token verification when sending a message
 // $_configuration['disable_token_in_new_message'] = false;
 
+// When composing a message, the recipient search of students (and other non
+// privileged users) is limited to the users sharing a course or a session with
+// them, plus their social network contacts. Set this option to true to restore
+// the platform wide search for everybody (not recommended: it allows any user
+// to enumerate the user base of the portal).
+// $_configuration['allow_platform_wide_message_user_search_for_students'] = false;
+
 // My courses session order. Possible field values: "start_date", "end_date", "name" Order values: "asc" or "desc"
 // $_configuration['my_courses_session_order'] = ['field' => 'end_date', 'order' => 'desc'];
 
@@ -1578,7 +1593,15 @@ $_configuration['required_extra_fields_in_profile'] = [
 //$_configuration['gradebook_score_display_custom_standalone'] = false;
 
 // Blocks "my files" access to anon users
+// Deprecated: anonymous users are always blocked in main/social/download_my_files.php,
+// which also checks that the requester is allowed to read the owner personal files.
 //$_configuration['block_my_files_access'] = false;
+
+// Restore the access to the personal files (my_files) of every user for everyone,
+// including anonymous users, as it was before 1.11.42. By default (false), only the owner,
+// the administrators, the reviewers of the related exercise attempts and the teachers or
+// HR managers of the owner can access these files.
+//$_configuration['restore_access_my_file_for_all'] = false;
 
 // Allow .htaccess files in SCORM packages
 //$_configuration['allow_htaccess_import_from_scorm'] = false;
@@ -1784,6 +1807,14 @@ ALTER TABLE notification_event_rel_user ADD CONSTRAINT FK_USER FOREIGN KEY (user
 
 // LMS will try to update SCO status every time the status is not sent by the SCO
 //$_configuration['scorm_lms_update_sco_status_all_time'] = false;
+
+// To let a SCO that only ever reports lesson_status 'incomplete' (and never a real
+// terminal status nor a meaningful LMSFinish()) be marked completed by Chamilo when the
+// user leaves it, enable this per-LP extrafield (disabled by default, off for every LP
+// unless explicitly turned on for that LP):
+/*
+INSERT INTO extra_field (extra_field_type, field_type, variable, display_text, default_value, field_order, visible_to_self, visible_to_others, changeable, filter, created_at) VALUES (6, 13, 'lp_sco_complete_on_leave_when_incomplete', 'Complete SCO on leave when status stays incomplete', '', 0, 1, 0, 1, 0, NOW());
+*/
 
 // Show online user only to Administrators
 //$_configuration['whoisonline_only_for_admin'] = false;
