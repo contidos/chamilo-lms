@@ -2947,7 +2947,7 @@ if (!empty($sessionId)) {
 
 $allow = api_get_configuration_value('allow_user_message_tracking');
 $allowCoachs = api_get_configuration_value('allow_user_message_tracking_to_coachs');
-if ($allow && (api_is_drh() || api_is_platform_admin() || $allowCoachs ?? api_is_coach())) {
+if ($allow && (api_is_drh() || api_is_platform_admin() || ($allowCoachs && api_is_coach()))) {
     if ($filterMessages) {
         $users = MessageManager::getMessageExchangeWithUser($student_id, $coachAccessStartDate, $coachAccessEndDate);
     } else {

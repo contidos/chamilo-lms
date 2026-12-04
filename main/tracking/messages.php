@@ -10,7 +10,7 @@ if (!$allow) {
     api_not_allowed(true);
 }
 
-$allowUser = api_is_platform_admin() || api_is_drh() || $allowCoachs ?? api_is_coach();
+$allowUser = api_is_platform_admin() || api_is_drh() || ($allowCoachs && api_is_coach());
 
 if (!$allowUser) {
     api_not_allowed(true);
