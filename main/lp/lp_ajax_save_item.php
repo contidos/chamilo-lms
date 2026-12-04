@@ -63,13 +63,12 @@ function save_item(
 ) {
     $debug = 0;
     $return = null;
+    $lp_id = (int) $lp_id;
+    $item_id = (int) $item_id;
+    $score = is_numeric($score) ? (float) $score : null;
+    $max = is_numeric($max) ? (float) $max : null;
+    $min = is_numeric($min) ? (float) $min : null;
     $courseCode = api_get_course_id();
-    if (!empty($courseId)) {
-        $courseInfo = api_get_course_info_by_id($courseId);
-        if ($courseInfo) {
-            $courseCode = $courseInfo['code'];
-        }
-    }
 
     if ($debug > 0) {
         error_log('--------------------------------------');
@@ -91,13 +90,16 @@ function save_item(
 
         return null;
     }
+
+    $view_id = $myLP->get_view_id();
+    if (empty($view_id) || empty($item_id)) {
+        return null;
+    }
+
     $prerequisitesCheck = $myLP->prerequisites_match($item_id);
 
     /** @var learnpathItem $myLPI */
-    if ($myLP->items && isset($myLP->items[$item_id])) {
-        $myLPI = $myLP->items[$item_id];
-    }
-
+    $myLPI = $myLP->getItem($item_id);
     if (empty($myLPI)) {
         if ($debug > 0) {
             error_log("item #$item_id not found in the items array: ".print_r($myLP->items, 1));
@@ -414,7 +416,7 @@ function save_item(
                          *   cmi.core.score.raw, the LMS shall compare the cmi.core.score.raw
                          *   to the Mastery Score and set the cmi.core.lesson_status to
                          *   either "passed" or "failed".  If no Mastery Score is provided,
-                         *   the LMS will leave the cmi.core.lesson_status as "completedâ€.
+                         *   the LMS will leave the cmi.core.lesson_status as "completed”.
                          */
                         if ($masteryScore && (isset($score) && $score != -1)) {
                             if ($score >= $masteryScore) {
@@ -656,7 +658,7 @@ if (isset($_REQUEST['interact'])) {
     }
 }
 
-// Always use the authenticated user's ID to prevent IDOR â€” never trust
+// Always use the authenticated user's ID to prevent IDOR — never trust
 // the uid from the request, as any enrolled user could overwrite another
 // user's Learning Path progress by changing this parameter.
 echo save_item(

@@ -661,6 +661,44 @@ class SessionManager
     }
 
     /**
+     * Gets the sessions whose certificates the current user can list in the certificate reports:
+     * an HR manager only gets the sessions assigned to them, and everybody only the sessions of
+     * the current access URL.
+     *
+     * @return array Session names, indexed by session id
+     */
+    public static function getSessionsForCertificateReport(): array
+    {
+        $tblSession = Database::get_main_table(TABLE_MAIN_SESSION);
+        $joins = "";
+        $where = "WHERE 1 = 1";
+
+        if (api_is_drh()) {
+            $tblSessionRelUser = Database::get_main_table(TABLE_MAIN_SESSION_USER);
+            $joins .= " INNER JOIN $tblSessionRelUser session_rel_user ON (s.id = session_rel_user.session_id)";
+            $where .= " AND session_rel_user.user_id = ".api_get_user_id();
+        }
+
+        if (api_is_multiple_url_enabled()) {
+            $accessUrlId = api_get_current_access_url_id();
+            if ($accessUrlId != -1) {
+                $tblSessionRelAccessUrl = Database::get_main_table(TABLE_MAIN_ACCESS_URL_REL_SESSION);
+                $joins .= " INNER JOIN $tblSessionRelAccessUrl session_rel_url ON (s.id = session_rel_url.session_id)";
+                $where .= " AND session_rel_url.access_url_id = ".(int) $accessUrlId;
+            }
+        }
+
+        $result = Database::query("SELECT DISTINCT s.id, s.name FROM $tblSession s $joins $where ORDER BY s.name");
+
+        $sessions = [];
+        while ($row = Database::fetch_assoc($result)) {
+            $sessions[(int) $row['id']] = $row['name'];
+        }
+
+        return $sessions;
+    }
+
+    /**
      * Gets the admin session list callback of the session/session_list.php page.
      *
      * @param array  $options           order and limit keys
@@ -1842,12 +1880,38 @@ class SessionManager
                     'where' => ['session_id = ? AND c_id = ?' => [$id_checked, $courseId]],
                 ]
             );
-            $currentCourseRepositorySys = api_get_path(SYS_COURSE_PATH).$courseInfo['path'].'/';
-            foreach ($works as $index => $work) {
-                if ($work['filetype'] = 'folder') {
-                    Database::query("DELETE FROM $tbl_student_publication_assignment WHERE publication_id = $index");
+            $courseDir = api_get_path(SYS_COURSE_PATH).$courseInfo['path'];
+            $baseWorkDir = $courseDir.'/work';
+            foreach ($works as $work) {
+                if ('folder' === $work['filetype']) {
+                    Database::query(
+                        "DELETE FROM $tbl_student_publication_assignment
+                        WHERE publication_id = ".(int) $work['iid']
+                    );
                 }
-                my_delete($currentCourseRepositorySys.'/'.$work['url']);
+
+                // Skip rows without a URL: an empty value would resolve to the
+                // course root and delete the whole course from disk.
+                if (empty($work['url'])) {
+                    continue;
+                }
+
+                // Folder URLs are stored relative to the "work" directory,
+                // with a leading slash (e.g. "/Tarea-1"); file URLs are stored
+                // relative to the course root, with the "work/" prefix
+                // (e.g. "work/Tarea-1/e979f10a4cf15154531708b730c34553").
+                $workPath = 'folder' === $work['filetype']
+                    ? $baseWorkDir.$work['url']
+                    : $courseDir.'/'.$work['url'];
+
+                // Defensive boundary: only ever delete paths located strictly
+                // inside the course "work" directory.
+                if (
+                    Security::check_abs_path($workPath.'/', $baseWorkDir.'/')
+                    && realpath($workPath) !== realpath($baseWorkDir)
+                ) {
+                    my_delete($workPath);
+                }
             }
 
             // Delete learning paths
@@ -3317,6 +3381,7 @@ class SessionManager
                     s.nbr_courses,
                     s.access_start_date,
                     s.access_end_date,
+                    s.duration,
                     u.firstname,
                     u.lastname,
                     sc.name as category_name,
@@ -8359,13 +8424,23 @@ class SessionManager
         $tbl_session_field_values = Database::get_main_table(TABLE_EXTRA_FIELD_VALUES);
         $tbl_session_field_options = Database::get_main_table(TABLE_EXTRA_FIELD_OPTIONS);
 
+        if (!api_is_platform_admin() && !api_is_session_admin() && !api_is_teacher()) {
+            api_not_allowed(true);
+        }
+
         $where = 'WHERE 1 = 1 ';
         $user_id = api_get_user_id();
 
-        if (api_is_session_admin() &&
-            'false' == api_get_setting('allow_session_admins_to_see_all_sessions')
-        ) {
-            $where .= " WHERE s.session_admin_id = $user_id ";
+        if (!api_is_platform_admin()) {
+            if (api_is_session_admin() &&
+                'false' === api_get_setting('allow_session_admins_to_manage_all_sessions')
+            ) {
+                $where .= " AND s.session_admin_id = $user_id ";
+            }
+
+            if (api_is_teacher() && 'true' === api_get_setting('allow_teachers_to_create_sessions')) {
+                $where .= " AND s.id_coach = $user_id ";
+            }
         }
 
         $extraFieldTables = '';
@@ -8926,14 +9001,22 @@ class SessionManager
         $tbl_session_field_values = Database::get_main_table(TABLE_EXTRA_FIELD_VALUES);
         $tbl_session_field_options = Database::get_main_table(TABLE_EXTRA_FIELD_OPTIONS);
 
+        if (!api_is_platform_admin() && !api_is_session_admin() && !api_is_teacher()) {
+            api_not_allowed(true);
+        }
+
         $where = 'WHERE 1 = 1 ';
         $user_id = api_get_user_id();
 
         if (!api_is_platform_admin()) {
             if (api_is_session_admin() &&
-                'false' == api_get_setting('allow_session_admins_to_manage_all_sessions')
+                'false' === api_get_setting('allow_session_admins_to_manage_all_sessions')
             ) {
                 $where .= " AND s.session_admin_id = $user_id ";
+            }
+
+            if (api_is_teacher() && 'true' === api_get_setting('allow_teachers_to_create_sessions')) {
+                $where .= " AND s.id_coach = $user_id ";
             }
         }
 
